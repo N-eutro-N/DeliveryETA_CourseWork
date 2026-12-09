@@ -98,18 +98,16 @@ def read_rows_range(start: int, end: int) -> pd.DataFrame:
 
 
 def read_clean_sample(n_rows: int) -> pd.DataFrame:
-    """Читает первые n_rows строк; удаляет строки с target==0; дочитывает
-    следующие строки, пока выборка не достигнет n_rows."""
     print(f'Чтение начальных {n_rows} строк ...')
     df = read_rows_range(0, n_rows)
-    n_zero = int((df[TARGET] == 0).sum())
-    print(f'  Строк с {TARGET}==0: {n_zero} ({n_zero/len(df)*100:.2f}%)')
+    n_dropped = int((df[TARGET] < 1).sum())
+    print(f'  Строк с {TARGET} < 1: {n_dropped} ({n_dropped/len(df)*100:.2f}%)')
 
-    total_dropped = n_zero
+    total_dropped = n_dropped
     cursor = n_rows
     pf_meta = pq.ParquetFile(PARQUET_PATH).metadata
-    while n_zero > 0 and len(df[df[TARGET] != 0]) < n_rows:
-        df = df[df[TARGET] != 0].reset_index(drop=True)
+    while n_dropped > 0 and len(df[df[TARGET] >= 1]) < n_rows:
+        df = df[df[TARGET] >= 1].reset_index(drop=True)
         need = n_rows - len(df)
         if need <= 0:
             break
@@ -117,17 +115,16 @@ def read_clean_sample(n_rows: int) -> pd.DataFrame:
             print('  Достигнут конец parquet, добор остановлен.')
             break
         chunk = read_rows_range(cursor, cursor + need + 1000)
-        chunk_zero = int((chunk[TARGET] == 0).sum())
-        total_dropped += chunk_zero
-        print(f'  Добор: прочитано {len(chunk)} строк, из них {chunk_zero} с target==0')
+        chunk_dropped = int((chunk[TARGET] < 1).sum())
+        total_dropped += chunk_dropped
+        print(f'  Добор: прочитано {len(chunk)} строк, из них {chunk_dropped} с target < 1')
         df = pd.concat([df, chunk], ignore_index=True)
-        df = df[df[TARGET] != 0].reset_index(drop=True)
-        n_zero = max(0, n_rows - len(df))
+        df = df[df[TARGET] >= 1].reset_index(drop=True)
+        n_dropped = max(0, n_rows - len(df))
         cursor += need + 1000
 
-    print(f'  Итоговая выборка: {len(df)} строк (всего удалено target==0: {total_dropped})')
+    print(f'  Итоговая выборка: {len(df)} строк (всего удалено target < 1: {total_dropped})')
     return df
-
 
 def preprocess(df: pd.DataFrame) -> Tuple[pd.DataFrame, pd.Series, List[str]]:
     df = df.copy()
